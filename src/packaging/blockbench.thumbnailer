@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=/usr/bin/kde-blockbench-thumbnailer
+Exec=/usr/bin/kde-blockbench-thumbnailer %i %o %s
+MimeType=model/vnd.blockbench.bbmodel;

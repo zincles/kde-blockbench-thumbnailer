@@ -1,0 +1,32 @@
+pkgname=kde-blockbench-thumbnailer
+pkgver=${BBMODEL_PACKAGE_VERSION:?Run build.sh arch --version X.Y.Z}
+pkgrel=1
+pkgdesc='Static Blockbench BBModel thumbnails for KDE Dolphin'
+arch=('x86_64')
+url='https://github.com/zincles/kde-blockbench-thumbnailer'
+license=('GPL-3.0-only AND BSD-3-Clause AND MIT')
+depends=('kio>=6.6.0' 'shared-mime-info')
+makedepends=('go')
+options=('!debug')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=("${BBMODEL_SOURCE_SHA256:?Run build.sh arch --version X.Y.Z}")
+
+build() {
+    cd "$srcdir/$pkgname-$pkgver"
+    ./build.sh raw
+}
+
+package() {
+    cd "$srcdir/$pkgname-$pkgver"
+    install -Dm755 "bin/raw/$pkgname" "$pkgdir/usr/bin/$pkgname"
+    install -Dm644 src/packaging/blockbench.thumbnailer "$pkgdir/usr/share/thumbnailers/blockbench.thumbnailer"
+    install -Dm644 "src/packaging/$pkgname.xml" "$pkgdir/usr/share/mime/packages/$pkgname.xml"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    local go_license
+    install -Dm644 LICENSES/three-blockbench.txt "$pkgdir/usr/share/licenses/$pkgname/three-blockbench.txt"
+    go_license="$(go env GOROOT)/LICENSE"
+    if [[ ! -f "$go_license" ]]; then
+        go_license=/usr/share/licenses/go/LICENSE
+    fi
+    install -Dm644 "$go_license" "$pkgdir/usr/share/licenses/$pkgname/Go-LICENSE"
+}

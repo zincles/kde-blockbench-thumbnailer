@@ -1,0 +1,124 @@
+name: Release packages
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: deb
+            image: debian:trixie-slim
+            extension: deb
+          - target: arch
+            image: archlinux:base-devel
+            extension: pkg.tar.zst
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and check the native package
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          TARGET: ${{ matrix.target }}
+          IMAGE: ${{ matrix.image }}
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-assets"
+          docker run --rm -i \
+            --env RELEASE_TAG --env TARGET --env EXTENSION \
+            --volume "$GITHUB_WORKSPACE:/source:ro" \
+            --volume "$RUNNER_TEMP/release-assets:/output" \
+            "$IMAGE" bash -se <<'BUILD'
+          case "$TARGET" in
+            deb)
+              apt-get update
+              apt-get install -y --no-install-recommends golang-go dpkg findutils passwd util-linux
+              ;;
+            arch)
+              pacman-key --init
+              pacman -Syu --noconfirm --needed base-devel go kio shared-mime-info
+              ;;
+          esac
+          useradd --create-home --user-group builder
+          mkdir /build
+          cp -r /source/LICENSE /source/LICENSES /source/README.md /source/AGENTS.md \
+            /source/build.sh /source/go.mod /source/src /build/
+          chown -R builder:builder /build
+          cd /build
+          runuser -u builder -- env CGO_ENABLED=0 GOPROXY=off go test ./...
+          runuser -u builder -- env GOPROXY=off ./build.sh "$TARGET" --version "$RELEASE_TAG"
+
+          set -- bin/"$TARGET"/*."$EXTENSION"
+          test "$#" -eq 1
+          test -f "$1"
+          version=${RELEASE_TAG#v}
+          case "$TARGET" in
+            deb)
+              test "$(dpkg-deb -f "$1" Version)" = "$version"
+              manifest=$(dpkg-deb -c "$1")
+              grep -Fq '/usr/share/doc/kde-blockbench-thumbnailer/copyright' <<< "$manifest"
+              ;;
+            arch)
+              test "$(pacman -Qp "$1")" = "kde-blockbench-thumbnailer $version-1"
+              manifest=$(pacman -Qlp "$1")
+              grep -Fq '/usr/share/licenses/kde-blockbench-thumbnailer/LICENSE' <<< "$manifest"
+              grep -Fq '/usr/share/licenses/kde-blockbench-thumbnailer/three-blockbench.txt' <<< "$manifest"
+              ;;
+          esac
+          grep -Fq '/usr/bin/kde-blockbench-thumbnailer' <<< "$manifest"
+          grep -Fq '/usr/share/thumbnailers/blockbench.thumbnailer' <<< "$manifest"
+          grep -Fq '/usr/share/mime/packages/kde-blockbench-thumbnailer.xml' <<< "$manifest"
+          install -m 0644 "$1" /output/
+          BUILD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ runner.temp }}/release-assets/*.${{ matrix.extension }}
+          if-no-files-found: error
+      - name: Archive corresponding source
+        if: matrix.target == 'deb'
+        run: |
+          git archive --format=tar.gz --prefix=kde-blockbench-thumbnailer/ \
+            --output="$RUNNER_TEMP/release-assets/kde-blockbench-thumbnailer-source.tar.gz" HEAD
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'deb'
+        with:
+          name: source
+          path: ${{ runner.temp }}/release-assets/kde-blockbench-thumbnailer-source.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-24.04
+    needs: build
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+      - name: Publish packages and corresponding source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          shopt -s failglob
+          gh release create --verify-tag --generate-notes --title "$RELEASE_TAG" -- "$RELEASE_TAG" \
+            packages/deb/*.deb packages/arch/*.pkg.tar.zst \
+            packages/source/kde-blockbench-thumbnailer-source.tar.gz

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="model/vnd.blockbench.bbmodel">
+    <comment>Blockbench Project</comment>
+    <comment xml:lang="zh_CN">Blockbench 项目</comment>
+    <glob pattern="*.bbmodel"/>
+  </mime-type>
+</mime-info>
